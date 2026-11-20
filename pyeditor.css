@@ -190,3 +190,10 @@
 @media (prefers-reduced-motion: no-preference) {
   .pyed-state { transition: color 0.18s ease; }
 }
+
+.pyed-ws .warn {
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--mark);
+}

@@ -24,14 +24,45 @@
   var SCHOOL = CFG.school || "European School The Hague";
   var LS = "pyed:";
 
+  /* localStorage throws outright, not just returns null, when site data is
+     blocked by a managed profile, a private window or strict cookie settings. */
+  function lsGet(k) {
+    try { return localStorage.getItem(k); } catch (e) { return null; }
+  }
+  function lsSet(k, v) {
+    try { localStorage.setItem(k, v); } catch (e) { }
+  }
+  var EXAM = !!CFG.exam;
+
   /* ---------- tiny IndexedDB store (folder handles can't go in localStorage) ---------- */
+
+  var IDB_TIMEOUT = 1200;
 
   function db() {
     return new Promise(function (res, rej) {
-      var r = indexedDB.open("pyeditor", 1);
-      r.onupgradeneeded = function () { r.result.createObjectStore("kv"); };
-      r.onsuccess = function () { res(r.result); };
-      r.onerror = function () { rej(r.error); };
+      var settled = false, timer;
+      function fail(e) {
+        if (settled) return;
+        settled = true; clearTimeout(timer); rej(e || new Error("indexedDB"));
+      }
+      /* When a browser blocks site storage (Edge Tracking Prevention, strict
+         privacy settings, a managed profile) indexedDB.open can return a request
+         that never fires success OR error. Without this timeout the whole page
+         waits for it forever and no editors are ever built. */
+      timer = setTimeout(function () { fail(new Error("indexedDB timed out")); },
+                         IDB_TIMEOUT);
+      var r;
+      try { r = indexedDB.open("pyeditor", 1); } catch (e) { return fail(e); }
+      if (!r) return fail(new Error("indexedDB unavailable"));
+      r.onupgradeneeded = function () {
+        try { r.result.createObjectStore("kv"); } catch (e) { }
+      };
+      r.onsuccess = function () {
+        if (settled) return;
+        settled = true; clearTimeout(timer); res(r.result);
+      };
+      r.onerror = function () { fail(r.error); };
+      r.onblocked = function () { fail(new Error("indexedDB blocked")); };
     });
   }
   function kv(mode, fn) {
@@ -50,6 +81,7 @@
 
   var Workspace = {
     supported: typeof window.showDirectoryPicker === "function",
+    persist: true,          // false once we know site storage is blocked
     dir: null,
     stale: null,
     subs: [],
@@ -57,19 +89,27 @@
     emit: function () { this.subs.forEach(function (f) { f(); }); },
 
     student: function (name) {
-      if (name !== undefined) { localStorage.setItem(LS + "student", name); this.emit(); }
-      return localStorage.getItem(LS + "student") || "";
+      if (name !== undefined) { lsSet(LS + "student", name); this.emit(); }
+      return lsGet(LS + "student") || "";
     },
 
     init: function () {
       var self = this;
-      if (!this.supported) { this.emit(); return Promise.resolve(); }
-      return idbGet("rootDir").then(function (h) {
-        if (!h) return;
-        return h.queryPermission({ mode: "readwrite" }).then(function (p) {
-          if (p === "granted") self.dir = h; else self.stale = h;
-        });
-      }).catch(function () { }).then(function () { self.emit(); });
+      try {
+        if (!this.supported) { this.emit(); return Promise.resolve(); }
+        return idbGet("rootDir").then(function (h) {
+          if (!h) return;
+          return h.queryPermission({ mode: "readwrite" }).then(function (p) {
+            if (p === "granted") self.dir = h; else self.stale = h;
+          });
+        }).catch(function () {
+          self.persist = false;   // folder choice cannot be remembered
+        }).then(function () { self.emit(); });
+      } catch (e) {
+        self.persist = false;
+        this.emit();
+        return Promise.resolve();
+      }
     },
 
     choose: function () {
@@ -77,7 +117,7 @@
       return window.showDirectoryPicker({ id: "esh-ict", mode: "readwrite" })
         .then(function (h) {
           self.dir = h; self.stale = null;
-          return idbSet("rootDir", h);
+          return idbSet("rootDir", h).catch(function () { self.persist = false; });
         })
         .then(function () { self.emit(); return self.dir; });
     },
@@ -191,7 +231,7 @@
       '<div class="pyed-bar">' +
       '<span class="pyed-task"></span>' +
       '<button class="pyed-btn pyed-btn--run" type="button">Run</button>' +
-      '<button class="pyed-btn" type="button" data-a="save">Save</button>' +
+      '<button class="pyed-btn" type="button" data-a="save">' + (EXAM ? "Download" : "Save") + "</button>" +
       '<button class="pyed-plain" type="button" data-a="reset">Reset</button>' +
       '<span class="pyed-file"><b></b><span class="pyed-state"></span></span>' +
       "</div>" +
@@ -269,7 +309,7 @@
     clearTimeout(this._t);
     this._t = setTimeout(function () {
       try {
-        localStorage.setItem(LS + "code:" + self.unit + "/" + self.task,
+        lsSet(LS + "code:" + self.unit + "/" + self.task,
           JSON.stringify({ code: self.code(), at: Date.now() }));
       } catch (e) { }
     }, 700);
@@ -278,7 +318,7 @@
   /* file wins over the browser draft unless the draft is newer */
   Editor.prototype.restore = function () {
     var self = this, draft = null;
-    try { draft = JSON.parse(localStorage.getItem(LS + "code:" + this.unit + "/" + this.task)); } catch (e) { }
+    try { draft = JSON.parse(lsGet(LS + "code:" + this.unit + "/" + this.task)); } catch (e) { }
     Workspace.read(this.unit, this.file).then(function (f) {
       if (f && (!draft || f.at >= draft.at)) {
         self.code(strip(f.text)); self.dirty = false;
@@ -293,6 +333,14 @@
 
   Editor.prototype.save = function () {
     var self = this;
+    if (EXAM) {
+      if (!Workspace.student()) {
+        var who = prompt("Type your name — it goes into the file you hand in:", "");
+        if (!who) return Promise.resolve();
+        Workspace.student(who.trim());
+      }
+      return Promise.resolve(this.download());
+    }
     if (!Workspace.supported) return this.download();
     if (!Workspace.student()) {
       var n = prompt("Type your name as it should appear in the file (once only):", "");
@@ -313,7 +361,10 @@
   Editor.prototype.download = function () {
     var blob = new Blob([header(this.task, this.unit) + this.code()], { type: "text/x-python" });
     var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = this.file; a.click();
+    var who = Workspace.student().replace(/[^\w \-]/g, "").trim().replace(/\s+/g, "-");
+    a.href = URL.createObjectURL(blob);
+    a.download = (EXAM && who ? who + "-" : "") + this.file;
+    a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
     this.dirty = false; this.savedAt = stamp(); this.paint();
   };
@@ -378,6 +429,69 @@
     });
   };
 
+  /* ---------- exam bar ---------- */
+
+  function examBar() {
+    var box = document.createElement("div");
+    box.className = "pyed-ws pyed-exam";
+    box.dataset.ready = "1";
+    document.body.appendChild(box);
+    var started = Date.now();
+
+    function paint() {
+      var who = Workspace.student();
+      box.innerHTML =
+        '<b>B-test</b>' +
+        '<div class="row"><span class="who">' + (who || "Name not set") + "</span>" +
+        '<button class="pyed-plain" type="button" data-a="name">' + (who ? "change" : "set name") + "</button>" +
+        '<span class="clock" aria-live="off"></span></div>' +
+        '<div class="row"><button class="pyed-btn" type="button" data-a="all">Download my answers</button></div>' +
+        '<div class="hint">Download, then attach the file to the assignment in Teams.</div>';
+      box.querySelector('[data-a="name"]').onclick = function () {
+        var n = prompt("Type your name — it goes into the file you hand in:", who);
+        if (n !== null) { Workspace.student(n.trim()); paint(); }
+      };
+      box.querySelector('[data-a="all"]').onclick = downloadAll;
+      tick();
+    }
+
+    function tick() {
+      var el = box.querySelector(".clock");
+      if (!el) return;
+      var m = Math.floor((Date.now() - started) / 60000);
+      el.textContent = m + " min";
+    }
+    setInterval(tick, 20000);
+
+    function downloadAll() {
+      var who = Workspace.student();
+      if (!who) {
+        var n = prompt("Type your name — it goes into the file you hand in:", "");
+        if (!n) return;
+        Workspace.student(n.trim());
+        who = n.trim();
+        paint();
+      }
+      var parts = ["#: " + SCHOOL + " \u2014 " + COURSE,
+                   "#: Student: " + who,
+                   "#: Downloaded: " + stamp(), ""];
+      Array.prototype.forEach.call(document.querySelectorAll(".pyed"), function (n) {
+        if (!n._pyed) return;
+        parts.push("", "# " + "=".repeat(56), "# TASK: " + n._pyed.task, "# " + "=".repeat(56), "");
+        parts.push(n._pyed.code());
+      });
+      var safe = who.replace(/[^\w \-]/g, "").trim().replace(/\s+/g, "-");
+      var blob = new Blob([parts.join("\n") + "\n"], { type: "text/x-python" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = safe + "-B-test.py";
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    }
+
+    paint();
+  }
+
   /* ---------- workspace chip ---------- */
 
   function chip() {
@@ -397,10 +511,16 @@
       if (!Workspace.dir) {
         box.dataset.ready = "0";
         box.innerHTML = '<b>Folder for your work</b><div>Not chosen yet \u2014 nothing can be saved.</div>' +
+          (Workspace.persist ? "" :
+            '<div class="warn">This browser is blocking site storage. Choosing a folder ' +
+            'still works, but it will not be remembered next lesson.</div>') +
           '<div class="row"><button class="pyed-btn" type="button" data-a="pick">Choose folder</button></div>';
       } else {
         box.dataset.ready = "1";
         box.innerHTML = '<b>Saving to</b><div class="path">' + Workspace.dir.name + "</div>" +
+          (Workspace.persist ? "" :
+            '<div class="warn">This browser is blocking site storage, so you will have ' +
+            'to choose your folder again next lesson. Saving still works.</div>') +
           '<div class="row"><span>' + (who ? who : "Name not set") + "</span>" +
           '<button class="pyed-plain" type="button" data-a="name">' + (who ? "change" : "set name") + "</button>" +
           '<button class="pyed-plain" type="button" data-a="pick">change folder</button></div>';
@@ -417,14 +537,51 @@
 
   /* ---------- go ---------- */
 
+  /* last resort: a plain typing box, so a student is never left with nothing */
+  function fallback(el, why) {
+    var starter = "";
+    var src = el.querySelector('script[type="text/x-python"]');
+    if (src) starter = src.textContent;
+    el.className = (el.className + " pyed pyed-broken").replace(/\bpyeditor\b/, "").trim();
+    el.innerHTML =
+      '<div class="pyed-bar"><span class="pyed-task"></span>' +
+      '<span class="pyed-state" data-s="unsaved"></span></div>' +
+      '<div class="pyed-code"><textarea spellcheck="false"></textarea></div>';
+    el.querySelector(".pyed-task").textContent = el.dataset.task || "code";
+    el.querySelector(".pyed-state").textContent =
+      "could not start — type here and copy your work out";
+    var ta = el.querySelector("textarea");
+    ta.value = starter.replace(/^\n+/, "");
+    ta.style.height = (el.dataset.height || 200) + "px";
+    if (window.console && console.warn) console.warn("pyeditor:", why);
+  }
+
+  /* Resolve as soon as the promise settles, or after ms, whichever comes first.
+     Nothing on this page may wait on browser storage indefinitely. */
+  function settleWithin(promise, ms) {
+    return new Promise(function (res) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; res(); } }, ms);
+      function finish() { if (!done) { done = true; clearTimeout(t); res(); } }
+      try { promise.then(finish, finish); } catch (e) { finish(); }
+    });
+  }
+
   function start() {
     var nodes = document.querySelectorAll(".pyeditor, .pyed[data-task]");
     if (!nodes.length) return;
-    Workspace.init().then(function () {
+    settleWithin(Workspace.init(), 2000).then(function () {
       Array.prototype.forEach.call(nodes, function (n) {
-        if (!n._pyed) n._pyed = new Editor(n);
+        if (n._pyed) return;
+        try {
+          n._pyed = new Editor(n);
+        } catch (e) {
+          fallback(n, e && e.message ? e.message : e);
+        }
       });
-      chip();
+      try { if (EXAM) examBar(); else chip(); } catch (e) {
+        if (window.console && console.warn) console.warn("pyeditor chip:", e);
+      }
     });
     window.addEventListener("beforeunload", function (e) {
       var d = Array.prototype.some.call(document.querySelectorAll(".pyed"), function (n) {

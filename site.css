@@ -199,3 +199,31 @@ p.flag {
   margin: 0 0 1.4rem;
   font-size: 0.9rem;
 }
+
+/* exam bar */
+.pyed-exam { border-left-color: var(--focus); min-width: 15rem; }
+.pyed-exam .who { font-weight: 600; }
+.pyed-exam .clock { margin-left: auto; font-family: var(--mono); font-size: 0.74rem; color: var(--muted); }
+.pyed-exam .hint { margin-top: 0.4rem; font-size: 0.72rem; color: var(--muted); line-height: 1.4; }
+
+/* If pyeditor.js never runs, the .pyeditor div stays un-upgraded and would be
+   invisible. Show a box and say so, instead of leaving a blank gap. */
+.pyeditor {
+  display: block;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--mark);
+  border-radius: 3px;
+  background: var(--surface);
+  padding: 0.9rem 1rem;
+  margin: 1.5rem 0;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.pyeditor script { display: none; }
+.pyeditor::before {
+  content: "The code box could not load on this device. Reload the page; if it is still missing, tell your teacher.";
+  display: block;
+  color: var(--mark);
+  font-weight: 600;
+}
+.pyed-broken .pyed-state { color: var(--mark); }
