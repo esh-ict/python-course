@@ -197,3 +197,20 @@
   line-height: 1.4;
   color: var(--mark);
 }
+
+/* exam bar: it carries the name, the folder and a backup download */
+.pyed-exam { min-width: 15.5rem; }
+.pyed-exam .who { font-weight: 600; }
+.pyed-exam .clock {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pyed-exam .path {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--muted);
+  word-break: break-all;
+}

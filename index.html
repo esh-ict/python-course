@@ -1,10 +1,104 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ICT — Python — European School The Hague</title>
-<link rel="stylesheet" href="site.css"></head>
-<body><header class="top"><a class="home" href="index.html">Python · ICT</a></header>
-<main><p class="eyebrow">European School The Hague</p><h1>Python</h1>
-<p class="lede">Choose your year group.</p>
-<ol class="toc"><li><a href="s3/index.html"><span class="t">ICT S3 — Python</span><span class="c">First contact with Python</span></a></li>
-<li><a href="s5/index.html"><span class="t">ICT S5 — Python</span><span class="c">Differentiated learning pathways</span></a></li></ol></main></body></html>
+<meta name="robots" content="noindex, nofollow">
+<title>B-test — Python — ICT S5</title>
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="../pyeditor.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<style>
+  /* one page, one box: give the editor the room and keep the page from scrolling away */
+  main { max-width: 52rem; }
+  .exam-steps { counter-reset: step; list-style: none; margin: 0.6rem 0 0; padding: 0; }
+  .exam-steps li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 2.2rem;
+    margin-bottom: 0.55rem;
+    line-height: 1.55;
+  }
+  .exam-steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0.05rem;
+    display: inline-grid;
+    place-items: center;
+    width: 1.55rem;
+    height: 1.55rem;
+    background: var(--ink);
+    color: #fff;
+    border-radius: 2px;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .exam-steps code {
+    font-size: 0.88em;
+    background: var(--paper);
+  }
+  .exam-note {
+    margin-top: 0.9rem;
+    padding-top: 0.7rem;
+    border-top: 1px dashed var(--rule);
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  @media (max-width: 40rem) {
+    .pyed-ws.pyed-exam { position: static; max-width: none; margin: 1.2rem 0 0; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="home">Python · ICT</span>
+  <span class="crumb">B-test</span>
+</header>
+
+<main>
+  <p class="eyebrow">European School The Hague · ICT S5</p>
+  <h1>B-test: Python</h1>
+
+  <div class="setup">
+    <strong>Before you start</strong>
+    <ol class="exam-steps">
+      <li>Set your name in the box at the bottom right. It goes into the name of the file you hand in.</li>
+      <li>Choose the folder your work will be saved into.</li>
+    </ol>
+    <strong style="display:block;margin-top:0.9rem">Then</strong>
+    <ol class="exam-steps">
+      <li>Code <strong>all the sections</strong> in the coding sketcher below.</li>
+      <li>Start every section with a comment giving its number, for example <code># Section 1</code>.</li>
+      <li>Save your work frequently. Press <strong>Save</strong>, or <code>Ctrl&nbsp;+&nbsp;S</code>.</li>
+    </ol>
+    <p class="exam-note">Your code runs inside this tab — press <strong>Run</strong> to test it.
+    Your work is also kept in this browser as you type, so a crash loses nothing, but
+    <strong>do not close the tab</strong>. If you close it by accident, reopen this page
+    straight away and tell your teacher.</p>
+  </div>
+
+  <div class="pyeditor" data-task="B-test" data-unit="B-test" data-height="460">
+<script type="text/x-python">
+# Section 1
+
+</script>
+  </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script>
+  window.PYEDITOR_CONFIG = {
+    course: "ICT S5",
+    school: "European School The Hague",
+    exam: true,            // exam bar: name, folder, clock, backup download
+    nameInFile: true,      // the saved .py is named after the student
+    examTitle: "B-test",
+    examFile: "B-test"
+  };
+</script>
+<script src="../pyeditor.js"></script>
+</body>
+</html>

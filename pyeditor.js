@@ -33,6 +33,9 @@
     try { localStorage.setItem(k, v); } catch (e) { }
   }
   var EXAM = !!CFG.exam;
+  /* Exam pages put the student's name into the filename itself, so a folder of
+     submissions is readable without opening anything. */
+  var NAME_IN_FILE = CFG.nameInFile === undefined ? EXAM : !!CFG.nameInFile;
 
   /* ---------- tiny IndexedDB store (folder handles can't go in localStorage) ---------- */
 
@@ -218,7 +221,7 @@
     this.el = el;
     this.task = el.dataset.task || "untitled";
     this.unit = el.dataset.unit || "";
-    this.file = this.task.replace(/[^\w.\- ]+/g, "_") + ".py";
+    this.base = this.task.replace(/[^\w.\- ]+/g, "_") + ".py";
     this.starter = "";
 
     var src = el.querySelector('script[type="text/x-python"]');
@@ -231,7 +234,8 @@
       '<div class="pyed-bar">' +
       '<span class="pyed-task"></span>' +
       '<button class="pyed-btn pyed-btn--run" type="button">Run</button>' +
-      '<button class="pyed-btn" type="button" data-a="save">' + (EXAM ? "Download" : "Save") + "</button>" +
+      '<button class="pyed-btn" type="button" data-a="save">' +
+      (Workspace.supported ? "Save" : "Download") + "</button>" +
       '<button class="pyed-plain" type="button" data-a="reset">Reset</button>' +
       '<span class="pyed-file"><b></b><span class="pyed-state"></span></span>' +
       "</div>" +
@@ -294,10 +298,21 @@
     if (this.cm) this.cm.setValue(v); else this.$ta.value = v;
   };
 
+  /* Safe for a filename: letters, digits, spaces and hyphens only. */
+  function slug(name) {
+    return (name || "").replace(/[^\w \-]/g, "").trim().replace(/\s+/g, "-");
+  }
+
+  Editor.prototype.fileName = function () {
+    if (!NAME_IN_FILE) return this.base;
+    var who = slug(Workspace.student());
+    return who ? who + "-" + this.base : this.base;
+  };
+
   Editor.prototype.paint = function () {
     var where = Workspace.dir
-      ? Workspace.dir.name + "/" + (this.unit ? this.unit + "/" : "") + this.file
-      : (this.unit ? this.unit + "/" : "") + this.file;
+      ? Workspace.dir.name + "/" + (this.unit ? this.unit + "/" : "") + this.fileName()
+      : (this.unit ? this.unit + "/" : "") + this.fileName();
     this.$path.textContent = where;
     this.$state.textContent = this.dirty ? "not saved" : (this.savedAt ? "saved " + this.savedAt : "");
     this.$state.dataset.s = this.dirty ? "unsaved" : (this.savedAt ? "saved" : "");
@@ -319,7 +334,7 @@
   Editor.prototype.restore = function () {
     var self = this, draft = null;
     try { draft = JSON.parse(lsGet(LS + "code:" + this.unit + "/" + this.task)); } catch (e) { }
-    Workspace.read(this.unit, this.file).then(function (f) {
+    Workspace.read(this.unit, this.fileName()).then(function (f) {
       if (f && (!draft || f.at >= draft.at)) {
         self.code(strip(f.text)); self.dirty = false;
         self.savedAt = new Date(f.at).toLocaleString();
@@ -333,13 +348,14 @@
 
   Editor.prototype.save = function () {
     var self = this;
-    if (EXAM) {
-      if (!Workspace.student()) {
-        var who = prompt("Type your name — it goes into the file you hand in:", "");
-        if (!who) return Promise.resolve();
-        Workspace.student(who.trim());
+    /* The name is part of the filename on an exam page, so it must exist first. */
+    if (NAME_IN_FILE && !Workspace.student()) {
+      var who = prompt("Type your name — it goes into the name of the file you hand in:", "");
+      if (!who || !slug(who)) {
+        self.note("Your name is needed before you can save. Nothing has been saved yet.", true);
+        return Promise.resolve();
       }
-      return Promise.resolve(this.download());
+      Workspace.student(who.trim());
     }
     if (!Workspace.supported) return this.download();
     if (!Workspace.student()) {
@@ -347,7 +363,7 @@
       if (n) Workspace.student(n.trim());
     }
     this.$save.disabled = true;
-    return Workspace.write(this.unit, this.file, header(this.task, this.unit) + this.code())
+    return Workspace.write(this.unit, this.fileName(), header(this.task, this.unit) + this.code())
       .then(function () {
         self.dirty = false; self.savedAt = stamp(); self.paint();
       })
@@ -361,9 +377,8 @@
   Editor.prototype.download = function () {
     var blob = new Blob([header(this.task, this.unit) + this.code()], { type: "text/x-python" });
     var a = document.createElement("a");
-    var who = Workspace.student().replace(/[^\w \-]/g, "").trim().replace(/\s+/g, "-");
     a.href = URL.createObjectURL(blob);
-    a.download = (EXAM && who ? who + "-" : "") + this.file;
+    a.download = this.fileName();
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
     this.dirty = false; this.savedAt = stamp(); this.paint();
@@ -440,16 +455,31 @@
 
     function paint() {
       var who = Workspace.student();
+      var folder = Workspace.dir ? Workspace.dir.name : null;
+      box.dataset.ready = (who && folder) ? "1" : "0";
       box.innerHTML =
-        '<b>B-test</b>' +
+        "<b>" + (CFG.examTitle || "B-test") + "</b>" +
         '<div class="row"><span class="who">' + (who || "Name not set") + "</span>" +
-        '<button class="pyed-plain" type="button" data-a="name">' + (who ? "change" : "set name") + "</button>" +
+        '<button class="pyed-plain" type="button" data-a="name">' +
+        (who ? "change" : "set name") + "</button>" +
         '<span class="clock" aria-live="off"></span></div>' +
-        '<div class="row"><button class="pyed-btn" type="button" data-a="all">Download my answers</button></div>' +
-        '<div class="hint">Download, then attach the file to the assignment in Teams.</div>';
+        '<div class="row"><span class="path">' +
+        (folder ? "Saving to " + folder : "No folder chosen") + "</span>" +
+        '<button class="pyed-plain" type="button" data-a="pick">' +
+        (folder ? "change" : "choose folder") + "</button></div>" +
+        (Workspace.persist ? "" :
+          '<div class="warn">This browser blocks site storage, so the folder is not ' +
+          "remembered. Saving still works.</div>") +
+        ((who && folder) ? "" :
+          '<div class="warn">Set your name and choose a folder before you start.</div>') +
+        '<div class="row"><button class="pyed-plain" type="button" data-a="all">' +
+        "Download a backup copy</button></div>";
       box.querySelector('[data-a="name"]').onclick = function () {
-        var n = prompt("Type your name — it goes into the file you hand in:", who);
+        var n = prompt("Type your name — it goes into the name of the file you hand in:", who);
         if (n !== null) { Workspace.student(n.trim()); paint(); }
+      };
+      box.querySelector('[data-a="pick"]').onclick = function () {
+        Workspace.choose().then(paint).catch(function () { });
       };
       box.querySelector('[data-a="all"]').onclick = downloadAll;
       tick();
@@ -459,7 +489,7 @@
       var el = box.querySelector(".clock");
       if (!el) return;
       var m = Math.floor((Date.now() - started) / 60000);
-      el.textContent = m + " min";
+      el.textContent = m + " min on this page";
     }
     setInterval(tick, 20000);
 
@@ -480,11 +510,11 @@
         parts.push("", "# " + "=".repeat(56), "# TASK: " + n._pyed.task, "# " + "=".repeat(56), "");
         parts.push(n._pyed.code());
       });
-      var safe = who.replace(/[^\w \-]/g, "").trim().replace(/\s+/g, "-");
+      var safe = slug(who);
       var blob = new Blob([parts.join("\n") + "\n"], { type: "text/x-python" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = safe + "-B-test.py";
+      a.download = safe + "-" + (CFG.examFile || "B-test") + ".py";
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
     }
